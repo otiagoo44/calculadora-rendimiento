@@ -1,0 +1,7 @@
+.env*
+!.env.example
+.agents/
+.claude/
+agent/
+node_modules/
+test-results/
