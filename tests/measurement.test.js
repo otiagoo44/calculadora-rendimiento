@@ -12,13 +12,19 @@ test('WHO AnthroPlus v1.1.0 male sample z-scores', () => {
   }
 });
 
-test('enforces calendar age and handles leap years and invalid dates', () => {
-  assert.equal(calculate('2016-12-01', '2026-11-30', 150, 45), null);
-  assert.equal(calculate('2016-12-01', '2026-12-01', 150, 45).ageYears, 10);
-  assert.equal(calculate('2008-12-01', '2026-11-30', 150, 45).ageYears, 17);
-  assert.equal(calculate('2008-12-01', '2026-12-01', 150, 45), null);
+test('the school range includes 8 through 19, while external evaluation accepts other ages', () => {
+  assert.equal(calculate('2018-12-01', '2026-11-30', 130, 28), null);
+  assert.equal(calculate('2018-12-01', '2026-12-01', 130, 28).ageYears, 8);
+  assert.equal(calculate('2017-12-01', '2026-12-01', 135, 30).reference, 'who2007');
+  assert.equal(calculate('2007-12-01', '2026-12-01', 175, 70).reference, 'who2007');
+  assert.equal(calculate('2007-01-01', '2026-12-01', 175, 70).reference, 'adult');
+  assert.equal(calculate('2006-12-01', '2026-12-01', 175, 70), null);
+  assert.equal(calculate('1986-12-01', '2026-12-01', 175, 82, 'external').category, 'overweight');
+  assert.equal(calculate('2023-12-01', '2026-12-01', 96, 15, 'external').reference, 'who2006');
+  assert.equal(calculate('2025-02-01', '2026-12-01', 80, 10, 'external').category, 'measurements');
   assert.equal(ageAt('2012-02-29', '2024-02-29').years, 12);
   assert.equal(ageAt('2012-02-30', '2024-02-29'), null);
+  assert.equal(calculate('2026-12-02', '2026-12-01', 90, 10, 'external'), null);
 });
 
 test('same BMI changes interpretation by age', () => {

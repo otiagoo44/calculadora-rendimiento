@@ -10,7 +10,7 @@ test('compares three marks in the correct directions and weighs position', () =>
   assert.ok(reading.rows.find((row) => row.key === 'agility').delta > 0);
   assert.ok(reading.rows.find((row) => row.key === 'jump').delta < 0);
   assert.equal(performanceAnalysis({ ...latest, position: 'central' }, previous).focus.key, 'jump');
-  assert.equal(performanceAnalysis({ position: 'lateral', speed: 2.2, goals: {} }, []).focus, undefined);
+  assert.equal(performanceAnalysis({ position: 'lateral', speed: 2.2, goals: {} }, []).focus.key, 'speed');
 });
 
 test('accepts one or more tests using decimal comma and validates units', () => {
@@ -29,7 +29,24 @@ test('each test keeps its latest mark and its own previous control', () => {
   ]);
   const [speed, agility, jump] = reading.rows;
   assert.deepEqual([speed.current,speed.previous,speed.goal,speed.date], [2.6,2.7,2.4,'2026-11-22']);
-  assert.equal(agility.delta,null);
+  assert.equal(agility.goal,5.98);
   assert.equal(jump.current,10);
-  assert.equal(jump.delta,null);
+  assert.equal(jump.goal,11);
+});
+
+test('goals advance after a qualifying test and preserve independent manual edits', () => {
+  const first = {id:1, date:'2026-11-20', position:'lateral', speed:2.7, jump:100};
+  const partial = {id:2, date:'2026-11-21', position:'lateral', agility:6};
+  const attained = {id:3, date:'2026-11-22', position:'lateral', speed:2.5, jump:104};
+  const selected = (latest, history, settings, index = 0) => performanceAnalysis(latest, history, settings).rows[index];
+  assert.equal(selected(first, []).goal, 2.65);
+  assert.equal(selected(partial, [first]).goal, 2.65);
+  assert.equal(selected(attained, [partial, first]).goal, 2.45);
+  assert.deepEqual(selected(attained, [partial, first]).lastReached, {goal:2.65,date:attained.date});
+  assert.equal(selected(attained, [partial, first], {}, 2).goal,106);
+  const manual = { speed: { goal:2.55, afterTestId:1 } };
+  assert.equal(selected(partial, [first], manual).source,'manual');
+  assert.deepEqual(selected(attained, [partial, first], manual).lastReached, {goal:2.55,date:attained.date});
+  assert.equal(selected(first, [], {speed:{goal:null,afterTestId:1}}).goal,2.65);
+  assert.equal(selected({...first,speed:1}, []).goal,null);
 });

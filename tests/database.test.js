@@ -36,7 +36,7 @@ test('schema protects players, saves controls once and stores edited talk', asyn
     await savePerformance(performance);
     await savePerformance(performance);
     await assert.rejects(() => savePerformance({ ...performance, speed: 2.7 }), { code: 'PT409' });
-    await assert.rejects(() => savePerformance({ ...performance, date: '2020-11-10' }), { code: 'PT422' });
+    await assert.rejects(() => savePerformance({ ...performance, date: '2019-11-10' }), { code: 'PT422' });
     assert.equal((await db.query('select count(*)::int as n from public.cancha_performance')).rows[0].n, 1);
     assert.equal((await db.query('select jump from public.cancha_performance')).rows[0].jump, '10.00');
     const putTalk = (talk) => db.query('insert into public.cancha_talk values (1, $1) on conflict (id) do update set content = excluded.content', [talk]);
@@ -63,15 +63,41 @@ test('schema protects players, saves controls once and stores edited talk', asyn
       token,{measures:[copy],tests:[invalid]}
     ]), {code:'PT422'});
     assert.equal((await access('measurements',{})).some((row) => row.ci === copy.ci),false);
+    const settings = await access('save-goals', {ci:data.ci,goals:{speed:2.5}});
+    assert.equal(settings.speed.goal, 2.5);
+    assert.equal(settings.speed.afterTestId, (await access('performance',{}))[0].id);
+    const merged = await access('save-goals', {ci:data.ci,goals:{jump:null}});
+    assert.equal(merged.speed.goal, 2.5);
+    assert.equal(merged.jump.goal, null);
+    const optional = {
+      ...data, requestId:'acbcc11c-3305-4c9f-aaa3-d59489ef1366',
+      composition:{triceps:12,calf:10,fatMethod:'slaughter-triceps-calf',fatPercent:17.17}
+    };
+    await access('save-measurement',optional);
+    await access('save-measurement',optional);
+    assert.deepEqual((await access('measurements',{})).find((row) => row.requestId === optional.requestId).composition, optional.composition);
+    await assert.rejects(() => access('save-measurement', {...optional,composition:{...optional.composition,calf:11}}), {code:'PT409'});
+    const adult = { ...data, ci:'8121581', requestId:'984ea4ce-c617-422c-adb2-111b0798d757',
+      birthDate:'1986-11-30', ageYears:40, ageMonths:0, z:null, waistCm:null, scope:'external', reference:'adult' };
+    await access('save-measurement', adult);
+    const adultRow = (await access('measurements', { ci:adult.ci }))[0];
+    assert.equal(adultRow.scope, 'external');
+    assert.equal(adultRow.z, null);
+    const adultTest = { ...performance, ci:adult.ci, scope:'external', requestId:'af55804a-dcaa-4ee4-b372-18893a9985eb' };
+    await access('save-performance',adultTest);
+    assert.equal((await access('performance', { ci:adult.ci }))[0].scope, 'external');
+    await assert.rejects(() => access('save-performance', {...adultTest,scope:'school'}), {code:'PT422'});
+    await access('delete-player',{ci:adult.ci,snapshot:await access('delete-preview',{ci:adult.ci})});
     const preview = await access('delete-preview', {ci:data.ci});
-    assert.equal(preview.measurements,2);
+    assert.equal(preview.measurements,3);
     assert.equal(preview.performance,1);
     await access('save-performance', {...performance, requestId:'980b2a2f-a3f9-4bdd-8610-794c31c5de9f'});
     await assert.rejects(() => access('delete-player', {ci:data.ci,snapshot:preview}), {code:'PT409'});
-    assert.equal((await access('measurements', {})).length,2);
+    assert.equal((await access('measurements', {})).length,3);
     const updated = await access('delete-preview', {ci:data.ci});
     await access('delete-player', {ci:data.ci,snapshot:updated});
     assert.deepEqual(await access('performance', {}),[]);
+    assert.deepEqual(await access('goal-settings', {}),{});
     assert.deepEqual(await access('measurements', {}),[]);
     assert.equal((await access('talk', {})).title,'Nuevo título para la prueba');
   } finally {

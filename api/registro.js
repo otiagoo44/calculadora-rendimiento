@@ -1,6 +1,6 @@
 import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
-import { validateMeasurement } from '../src/lib/measurement.js';
-import { validatePerformance } from '../src/lib/performance.js';
+import { validateControl } from '../src/lib/composition.js';
+import { metrics, validateGoals, validatePerformance } from '../src/lib/performance.js';
 import { validateTalk } from '../src/lib/talk.js';
 
 const cookieName = '__Host-cancha';
@@ -30,11 +30,11 @@ async function database(operation, payload = {}) {
   return result.json();
 }
 
-async function listRecords(operation) {
+async function listRecords(operation, ci) {
   const records = [];
   let after = 0;
   while (true) {
-    const page = await database(operation, { after });
+    const page = await database(operation, { after, ci });
     records.push(...page);
     if (page.length < 300) return records;
     after = page.at(-1).id;
@@ -76,12 +76,26 @@ export default async function handler(req, res) {
   }
   try {
     if (req.method === 'GET') {
-      const records = await listRecords(req.query?.rendimiento === '1' ? 'performance' : 'measurements');
+      const ci = req.query?.ci;
+      if (ci !== undefined && (typeof ci !== 'string' || !/^\d{4,12}$/.test(ci))) return res.status(400).json({ error: 'CI inválida.' });
+      if (req.query?.metas === '1') return res.status(200).json({ settings: await database('goal-settings', { ci }) });
+      const records = await listRecords(req.query?.rendimiento === '1' ? 'performance' : 'measurements', ci);
       return res.status(200).json({ records });
     }
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ error: 'Método inválido.' });
+    }
+    if (body?.action === 'save-goals') {
+      const choices = body.goals && Object.keys(body.goals);
+      if (!/^\d{4,12}$/.test(body.ci) || !choices?.length || choices.some((key) => !Object.hasOwn(metrics, key))) {
+        return res.status(400).json({ error: 'Elegí el jugador y las metas a actualizar.' });
+      }
+      const { goals, errors } = validateGoals(body.goals);
+      if (Object.keys(errors).length) return res.status(422).json({ error: 'Revisá las metas.', fields: errors });
+      const updates = Object.fromEntries(choices.map((key) => [key, goals[key] ?? null]));
+      const settings = await database('save-goals', { ci: body.ci, goals: updates });
+      return res.status(200).json({ settings });
     }
     if (body?.action === 'save-talk') {
       const talk = validateTalk(body.talk);
@@ -95,7 +109,7 @@ export default async function handler(req, res) {
       const payload = { measures: [], tests: [] };
       for (const type of ['measures', 'tests']) {
         for (const row of body[type]) {
-          const validated = row && (type === 'measures' ? validateMeasurement(row) : validatePerformance(row));
+          const validated = row && (type === 'measures' ? validateControl(row) : validatePerformance(row));
           if (!validated?.record || validated.record.ci !== body.ci || !uuid.test(row.requestId)) {
             return res.status(422).json({ error: 'Hay un control inválido. Los datos siguen en este navegador.' });
           }
@@ -112,10 +126,10 @@ export default async function handler(req, res) {
     }
     if (!body || !uuid.test(body.requestId ?? '')) return res.status(400).json({ error: 'Solicitud inválida.' });
     const performance = body.action === 'save-performance';
-    const { errors, record } = performance ? validatePerformance(body) : validateMeasurement(body);
+    const { errors, record } = performance ? validatePerformance(body) : validateControl(body);
     if (errors) return res.status(422).json({ error: 'Revisá los datos ingresados.', fields: errors });
-    await database(performance ? 'save-performance' : 'save-measurement', record);
-    return res.status(200).json({ record });
+    const id = await database(performance ? 'save-performance' : 'save-measurement', record);
+    return res.status(200).json({ record: performance ? { ...record, id } : record });
   } catch (error) {
     if (error.status === 404) return res.status(404).json({ error: 'La ficha ya no existe. Actualizá la planilla.' });
     if (error.status === 409 && body?.action === 'delete-player') {
@@ -125,6 +139,6 @@ export default async function handler(req, res) {
     if (error.status === 409) {
       return res.status(409).json({ error: 'Ya se guardó esa CI o ese intento con otros datos. Revisá la planilla.' });
     }
-    return res.status(503).json({ error: 'El guardado compartido no está disponible. Volvé a intentar.' });
+    return res.status(503).json({ error: 'El acceso está habilitado. La base de datos no responde en este momento. Volvé a intentar.' });
   }
 }
